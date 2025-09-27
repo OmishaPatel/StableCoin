@@ -18,25 +18,31 @@
     "backend:dev": "cd backend && npm run dev",
     "backend:test": "cd backend && npm test"
   },
-  "keywords": ["blockchain", "defi", "stablecoin", "ethereum", "smart-contracts"],
+  "keywords": [
+    "blockchain",
+    "defi",
+    "stablecoin",
+    "ethereum",
+    "smart-contracts"
+  ],
   "author": "",
   "license": "MIT",
   "type": "commonjs",
   "devDependencies": {
-    "@nomicfoundation/hardhat-toolbox": "^6.1.0",
-    "@nomicfoundation/hardhat-network-helpers": "^1.0.0",
     "@nomicfoundation/hardhat-chai-matchers": "^2.0.0",
-    "@typechain/hardhat": "^9.1.0",
+    "@nomicfoundation/hardhat-network-helpers": "^1.0.0",
+    "@nomicfoundation/hardhat-toolbox": "^6.1.0",
     "@typechain/ethers-v6": "^0.5.0",
+    "@typechain/hardhat": "^9.1.0",
+    "@types/mocha": "^10.0.0",
     "@types/node": "^24.5.2",
+    "chai": "^4.3.0",
+    "ethers": "^6.13.0",
     "hardhat": "^2.26.3",
     "hardhat-gas-reporter": "^2.2.1",
     "solidity-coverage": "^0.8.13",
     "ts-node": "^10.9.2",
-    "typescript": "^5.9.2",
-    "@types/mocha": "^10.0.0",
-    "chai": "^4.3.0",
-    "ethers": "^6.13.0"
+    "typescript": "^5.9.2"
   },
   "dependencies": {
     "@chainlink/contracts": "^1.4.0",
