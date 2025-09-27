@@ -30,6 +30,7 @@
   "type": "commonjs",
   "devDependencies": {
     "@nomicfoundation/hardhat-chai-matchers": "^2.0.0",
+    "@nomicfoundation/hardhat-ethers": "^3.1.0",
     "@nomicfoundation/hardhat-network-helpers": "^1.0.0",
     "@nomicfoundation/hardhat-toolbox": "^6.1.0",
     "@typechain/ethers-v6": "^0.5.0",
@@ -37,7 +38,7 @@
     "@types/mocha": "^10.0.0",
     "@types/node": "^24.5.2",
     "chai": "^4.3.0",
-    "ethers": "^6.13.0",
+    "ethers": "^6.15.0",
     "hardhat": "^2.26.3",
     "hardhat-gas-reporter": "^2.2.1",
     "solidity-coverage": "^0.8.13",

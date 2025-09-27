@@ -24,7 +24,8 @@
     "./contracts/**/*",
     "./scripts/**/*",
     "./test/**/*",
-    "./typechain-types/**/*"
+    "./typechain-types/**/*",
+    "./hardhat.config.ts",
   ],
   "exclude": [
     "node_modules",
