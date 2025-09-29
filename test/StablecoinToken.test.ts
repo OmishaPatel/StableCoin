@@ -1,11 +1,11 @@
 import { expect } from "chai";
 import { ethers } from "hardhat";
-import { StablecoinToken } from "../typechain-types"; // Fixed: StablecoinToken not StableCoinToken
-import { HardhatEthersSigner } from "@nomicfoundation/hardhat-ethers/signers"; // Fixed: Updated import for ethers v6
+import { StablecoinToken } from "../typechain-types";
+import { HardhatEthersSigner } from "@nomicfoundation/hardhat-ethers/signers";
 
 describe("StablecoinToken", function () {
   let stablecoin: StablecoinToken;
-  let admin: HardhatEthersSigner; // Fixed: Updated signer type
+  let admin: HardhatEthersSigner;
   let minter: HardhatEthersSigner;
   let burner: HardhatEthersSigner;
   let pauser: HardhatEthersSigner;
@@ -14,7 +14,7 @@ describe("StablecoinToken", function () {
 
   const TOKEN_NAME = "USD Stablecoin";
   const TOKEN_SYMBOL = "USDS";
-  const MINT_AMOUNT = ethers.parseEther("1000"); // Fixed: ethers.parseEther instead of ethers.utils.parseEther
+  const MINT_AMOUNT = ethers.parseEther("1000");
   const BURN_AMOUNT = ethers.parseEther("500");
 
   beforeEach(async function () {
@@ -22,7 +22,7 @@ describe("StablecoinToken", function () {
 
     const StablecoinToken = await ethers.getContractFactory("StablecoinToken");
     stablecoin = await StablecoinToken.deploy(TOKEN_NAME, TOKEN_SYMBOL, admin.address);
-    await stablecoin.waitForDeployment(); // Fixed: waitForDeployment() instead of deployed()
+    await stablecoin.waitForDeployment();
 
     // Grant roles for testing
     const MINTER_ROLE = await stablecoin.MINTER_ROLE();
@@ -58,7 +58,7 @@ describe("StablecoinToken", function () {
     it("Should allow minter to mint tokens", async function () {
       await expect(stablecoin.connect(minter).mint(user1.address, MINT_AMOUNT))
         .to.emit(stablecoin, "Transfer")
-        .withArgs(ethers.ZeroAddress, user1.address, MINT_AMOUNT) // Fixed: ethers.ZeroAddress instead of ethers.constants.AddressZero
+        .withArgs(ethers.ZeroAddress, user1.address, MINT_AMOUNT)
         .and.to.emit(stablecoin, "TokensMinted")
         .withArgs(user1.address, MINT_AMOUNT, minter.address);
 
