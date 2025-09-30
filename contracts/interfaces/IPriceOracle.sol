@@ -17,19 +17,34 @@ interface IPriceOracle {
     function getLatestPrice() external view returns (int256 price, uint256 timestamp);
 
     /**
-     * @notice Gets the number of decimals in the price feed
-     * @dev Chainlink ETH/USD typically uses 8 decimals
-     * @return Number of decimals
+     * @notice Gets price with additional validation against expected range
+     * @dev Helps detect price manipulation or oracle failures
+     * @param expectedPrice Expected price for deviation check
+     * @return price The validated price
+     * @return timestamp When the price was last updated
      */
-    function getPriceDecimals() external pure returns (uint8);
+    function getValidatedPrice(int256 expectedPrice) external view returns (int256 price, uint256 timestamp);
 
     /**
-     * @notice Checks if price data is fresh enough for use
-     * @dev Prevents using stale data that could enable arbitrage attacks
-     * @param maxAge Maximum acceptable age in seconds
-     * @return Boolean indicating if data is fresh
+     * @notice Checks if the current price data is fresh
+     * @dev Uses the contract's configured maxPriceAge parameter
+     * @return bool True if data is within the acceptable age limit
      */
-    function isDataFresh(uint256 maxAge) external view returns (bool);
+    function isPriceDataFresh() external view returns (bool);
+
+    /**
+     * @notice Gets the number of decimals in the price feed
+     * @dev Chainlink ETH/USD typically uses 8 decimals
+     * @return uint8 Number of decimals
+     */
+    function getDecimals() external view returns (uint8);
+
+    /**
+     * @notice Gets the description of the price feed
+     * @dev Returns description like "ETH / USD"
+     * @return string Description of the price pair
+     */
+    function getDescription() external view returns (string memory);
 
     /**
      * @notice Gets the Chainlink aggregator address
@@ -45,8 +60,51 @@ interface IPriceOracle {
      */
     function updateAggregator(address newAggregator) external;
 
-    // Events for monitoring oracle health
-    event PriceUpdated(int256 price, uint256 timestamp);
+    /**
+     * @notice Activates fallback mode with a manually set price
+     * @dev Only callable by owner in emergency situations
+     * @param fallbackPrice The fallback price to use
+     */
+    function activateFallback(int256 fallbackPrice) external;
+
+    /**
+     * @notice Deactivates fallback mode and returns to Chainlink feeds
+     * @dev Only callable by owner when Chainlink feeds are restored
+     */
+    function deactivateFallback() external;
+
+    /**
+     * @notice Updates configuration parameters
+     * @dev Allows adjustment of freshness and deviation thresholds
+     * @param maxPriceAge New maximum price age in seconds
+     * @param priceDeviationThreshold New price deviation threshold in basis points
+     */
+    function updateConfiguration(uint256 maxPriceAge, uint256 priceDeviationThreshold) external;
+
+    /**
+     * @notice Emergency pause function
+     * @dev Pauses all price feed operations
+     */
+    function pause() external;
+
+    /**
+     * @notice Unpause function
+     * @dev Resumes price feed operations
+     */
+    function unpause() external;
+
+    // Events for monitoring oracle health and configuration changes
+    event PriceUpdated(int256 price, uint256 timestamp, uint80 roundId);
+    event FallbackActivated(int256 fallbackPrice, uint256 timestamp);
+    event FallbackDeactivated();
+    event ConfigurationUpdated(uint256 maxPriceAge, uint256 priceDeviationThreshold);
+    event StalePriceDetected(uint256 lastUpdate, uint256 maxAge);
     event AggregatorUpdated(address oldAggregator, address newAggregator);
-    event StaleDataWarning(uint256 lastUpdate, uint256 maxAge);
+
+    // Custom errors for gas efficiency and clarity
+    error StalePriceData(uint256 lastUpdate, uint256 maxAge);
+    error InvalidPriceData(int256 price);
+    error PriceDeviationTooHigh(int256 currentPrice, int256 expectedPrice);
+    error ChainlinkOracleError();
+    error InvalidConfiguration(uint256 value);
 }
