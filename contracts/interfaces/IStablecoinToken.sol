@@ -21,10 +21,10 @@ interface IStablecoinToken is IERC20 {
     /**
      * @notice Burns stablecoin tokens from specified address
      * @dev Only callable by authorized burner (CollateralManager)
-     * @param from Address to burn tokens from
+     * @param account Address to burn tokens from
      * @param amount Amount of tokens to burn (18 decimals)
      */
-    function burn(address from, uint256 amount) external;
+    function burnFrom(address account, uint256 amount) external;
 
     /**
      * @notice Pauses all token transfers (emergency function)

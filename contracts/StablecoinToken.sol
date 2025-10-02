@@ -68,18 +68,19 @@ contract StablecoinToken is ERC20, ERC20Burnable, Pausable, AccessControl {
 
     /**
      * @dev Burns stablecoin tokens from a specified address (system function)
-     * @param from The address to burn tokens from
+     * @param account The address to burn tokens from
      * @param amount The amount of tokens to burn (in wei, 18 decimals)
      * @notice Only addresses with BURNER_ROLE can call this function
      * @notice This function is typically called by the CollateralManager during redemption
      */
-    function systemBurn(address from, uint256 amount) external onlyRole(BURNER_ROLE) whenNotPaused {
-        if (from == address(0)) revert BurnFromZeroAddress();
+    function burnFrom(address account, uint256 amount) public override onlyRole(BURNER_ROLE) whenNotPaused {
+        if (account == address(0)) revert BurnFromZeroAddress();
         if (amount == 0) revert BurnAmountZero();
-        if (balanceOf(from) < amount) revert InsufficientBalance(balanceOf(from), amount);
+        if (balanceOf(account) < amount) revert InsufficientBalance(balanceOf(account), amount);
 
-        _burn(from, amount);
-        emit TokensBurned(from, amount, msg.sender);
+        // Since caller has BURNER_ROLE, burn directly without allowance check
+        _burn(account, amount);
+        emit TokensBurned(account, amount, msg.sender);
     }
 
     /**
