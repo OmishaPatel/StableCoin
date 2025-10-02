@@ -73,7 +73,7 @@ describe("PriceOracle", function () {
     describe("Price Validation", function () {
         it("Should validate price within deviation threshold", async function () {
             const expectedPrice = ethers.parseUnits("2050", 8); // 2.5% difference
-            const [price, timestamp] = await priceOracle.getValidatedPrice(expectedPrice);
+            const [price] = await priceOracle.getValidatedPrice(expectedPrice);
             expect(price).to.equal(INITIAL_PRICE);
         });
 
@@ -272,13 +272,13 @@ describe("PriceOracle", function () {
     describe("Edge Cases and Error Scenarios", function () {
         it("Should handle zero expected price in validation", async function () {
             // Should not revert with zero expected price
-            const [price, timestamp] = await priceOracle.getValidatedPrice(0);
+            const [price] = await priceOracle.getValidatedPrice(0);
             expect(price).to.equal(INITIAL_PRICE);
         });
 
         it("Should handle negative expected price in validation", async function () {
             // Should not revert with negative expected price (treated as zero)
-            const [price, timestamp] = await priceOracle.getValidatedPrice(-100);
+            const [price] = await priceOracle.getValidatedPrice(-100);
             expect(price).to.equal(INITIAL_PRICE);
         });
 

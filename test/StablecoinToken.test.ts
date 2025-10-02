@@ -95,7 +95,8 @@ describe("StablecoinToken", function () {
     });
 
     it("Should allow burner to burn tokens", async function () {
-      await expect(stablecoin.connect(burner).systemBurn(user1.address, BURN_AMOUNT))
+      // With BURNER_ROLE, no allowance is needed - the role grants permission to burn
+      await expect(stablecoin.connect(burner).burnFrom(user1.address, BURN_AMOUNT))
         .to.emit(stablecoin, "Transfer")
         .withArgs(user1.address, ethers.ZeroAddress, BURN_AMOUNT)
         .and.to.emit(stablecoin, "TokensBurned")
@@ -106,29 +107,29 @@ describe("StablecoinToken", function () {
     });
 
     it("Should revert when non-burner tries to burn", async function () {
-      await expect(stablecoin.connect(user1).systemBurn(user1.address, BURN_AMOUNT))
+      await expect(stablecoin.connect(user1).burnFrom(user1.address, BURN_AMOUNT))
         .to.be.revertedWithCustomError(stablecoin, "AccessControlUnauthorizedAccount");
     });
 
     it("Should revert when burning from zero address", async function () {
-      await expect(stablecoin.connect(burner).systemBurn(ethers.ZeroAddress, BURN_AMOUNT))
+      await expect(stablecoin.connect(burner).burnFrom(ethers.ZeroAddress, BURN_AMOUNT))
         .to.be.revertedWithCustomError(stablecoin, "BurnFromZeroAddress");
     });
 
     it("Should revert when burning zero amount", async function () {
-      await expect(stablecoin.connect(burner).systemBurn(user1.address, 0))
+      await expect(stablecoin.connect(burner).burnFrom(user1.address, 0))
         .to.be.revertedWithCustomError(stablecoin, "BurnAmountZero");
     });
 
     it("Should revert when burning more than balance", async function () {
       const excessiveAmount = MINT_AMOUNT + ethers.parseEther("1");
-      await expect(stablecoin.connect(burner).systemBurn(user1.address, excessiveAmount))
+      await expect(stablecoin.connect(burner).burnFrom(user1.address, excessiveAmount))
         .to.be.revertedWithCustomError(stablecoin, "InsufficientBalance");
     });
 
     it("Should not allow burning when paused", async function () {
       await stablecoin.connect(pauser).pause();
-      await expect(stablecoin.connect(burner).systemBurn(user1.address, BURN_AMOUNT))
+      await expect(stablecoin.connect(burner).burnFrom(user1.address, BURN_AMOUNT))
         .to.be.revertedWithCustomError(stablecoin, "EnforcedPause");
     });
   });
