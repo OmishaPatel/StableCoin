@@ -72,10 +72,34 @@ interface ICollateralManager {
      */
     function getMaxMintableAmount(address user) external view returns (uint256);
 
+    /**
+     * @notice Gets user's complete position (collateral and debt)
+     * @param user Address to check
+     * @return collateralAmount ETH collateral amount (18 decimals)
+     * @return debtAmount Stablecoin debt amount (18 decimals)
+     */
+    function getUserPosition(address user) external view returns (uint256 collateralAmount, uint256 debtAmount);
+
+    /**
+     * @notice Execute liquidation called by LiquidationEngine
+     * @dev This function can only be called by the authorized liquidation engine
+     * @param borrower Address of the borrower being liquidated
+     * @param liquidator Address of the liquidator
+     * @param debtAmount Amount of debt being repaid
+     * @param collateralAmount Amount of collateral being seized
+     */
+    function executeLiquidation(
+        address borrower,
+        address liquidator,
+        uint256 debtAmount,
+        uint256 collateralAmount
+    ) external;
+
     // Events for off-chain monitoring and analytics
     event CollateralDeposited(address indexed user, uint256 amount);
     event StablecoinMinted(address indexed user, uint256 amount);
     event StablecoinRedeemed(address indexed user, uint256 amount);
     event CollateralWithdrawn(address indexed user, uint256 amount);
     event PositionLiquidated(address indexed user, address indexed liquidator, uint256 collateralLiquidated, uint256 debtCovered);
+    event CollateralLiquidated(address indexed borrower, address indexed liquidator, uint256 debtAmount, uint256 collateralAmount);
 }

@@ -5,7 +5,7 @@ pragma solidity ^0.8.19;
 import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import "@openzeppelin/contracts/access/AccessControl.sol";
 import "@openzeppelin/contracts/utils/Pausable.sol";
-import "./interfaces/IcollateralManager.sol";
+import "./interfaces/ICollateralManager.sol";
 import "./interfaces/IPriceOracle.sol";
 import "./interfaces/IStablecoinToken.sol";
 
@@ -388,6 +388,21 @@ contract CollateralManager is ICollateralManager, ReentrancyGuard, AccessControl
             return 0;
         }
     }
+
+    /**
+     * @notice Gets user's complete position (collateral and debt)
+     * @param user Address to check
+     * @return collateralAmount ETH collateral amount (18 decimals)
+     * @return debtAmount Stablecoin debt amount (18 decimals)
+     */
+    function getUserPosition(address user) 
+        external 
+        view 
+        returns (uint256 collateralAmount, uint256 debtAmount) 
+    {
+        UserPosition memory position = userPositions[user];
+        return (position.collateralAmount, position.stablecoinDebt);
+    }
     
     /**
      * @dev Sets the minimum collateralization ratio (admin only)
@@ -416,4 +431,38 @@ contract CollateralManager is ICollateralManager, ReentrancyGuard, AccessControl
     function unpause() external onlyRole(ADMIN_ROLE) {
         _unpause();
     }
+
+
+    /**
+     * @dev Execute liquidation called by LiquidationEngine
+     * This function can only be called by the authorized liquidation engine
+     */
+    function executeLiquidation(
+        address borrower,
+        address liquidator,
+        uint256 debtAmount,
+        uint256 collateralAmount
+    ) external onlyRole(LIQUIDATOR_ROLE) nonReentrant {
+        UserPosition storage position = userPositions[borrower];
+        
+        // Verify the borrower has sufficient debt and collateral
+        require(position.stablecoinDebt >= debtAmount, "Insufficient debt");
+        require(position.collateralAmount >= collateralAmount, "Insufficient collateral");
+        
+        // Update borrower's position
+        position.stablecoinDebt -= debtAmount;
+        position.collateralAmount -= collateralAmount;
+        position.lastUpdateBlock = block.number;
+        
+        // Transfer collateral to liquidator
+        (bool success, ) = payable(liquidator).call{value: collateralAmount}("");
+        require(success, "Collateral transfer failed");
+        
+        // Update global state
+        totalCollateral -= collateralAmount;
+        totalDebt -= debtAmount;
+        
+        emit CollateralLiquidated(borrower, liquidator, debtAmount, collateralAmount);
+    }
+
 }
