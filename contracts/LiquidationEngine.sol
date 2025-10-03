@@ -202,7 +202,9 @@ contract LiquidationEngine is ILiquidationEngine, AccessControl, ReentrancyGuard
         require(block.timestamp - timestamp < 3600, "Stale price data");
         
         // Calculate base collateral value equivalent to debt
-        uint256 baseCollateral = (debtRepaid * 1e18) / uint256(price);
+        // debtRepaid is in 18 decimals, price is in 8 decimals
+        // baseCollateral = debtRepaid / (price / 1e8) = (debtRepaid * 1e8) / price
+        uint256 baseCollateral = (debtRepaid * 1e8) / uint256(price);
         
         // Add liquidation penalty (paid by borrower)
         uint256 penaltyAmount = (baseCollateral * liquidationPenalty) / BASIS_POINTS;
