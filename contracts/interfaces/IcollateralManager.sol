@@ -81,6 +81,13 @@ interface ICollateralManager {
     function getUserPosition(address user) external view returns (uint256 collateralAmount, uint256 debtAmount);
 
     /**
+     * @notice Check if a position is eligible for liquidation
+     * @param user Address to check
+     * @return True if position is liquidatable
+     */
+    function isLiquidatable(address user) external view returns (bool);
+
+    /**
      * @notice Execute liquidation called by LiquidationEngine
      * @dev This function can only be called by the authorized liquidation engine
      * @param borrower Address of the borrower being liquidated

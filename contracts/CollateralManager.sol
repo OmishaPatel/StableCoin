@@ -369,24 +369,28 @@ contract CollateralManager is ICollateralManager, ReentrancyGuard, AccessControl
         }
         
         // Get current ETH price
-        (int256 price, uint256 updatedAt) = priceOracle.getLatestPrice();
+        try priceOracle.getLatestPrice() returns (int256 price, uint256 updatedAt) {
+            if (price <= 0) {
+            revert StaleOracleData();
+            }
+
         
-        if (block.timestamp - updatedAt > 3600 || price <= 0) {
-            return 0; // Return 0 if price data is stale or invalid
-        }
+             // Calculate total collateral value in USD
+            uint256 collateralValueUSD = (position.collateralAmount * uint256(price)) / PRICE_PRECISION;
         
-        // Calculate total collateral value in USD
-        uint256 collateralValueUSD = (position.collateralAmount * uint256(price)) / PRICE_PRECISION;
+            // Calculate maximum debt allowed (collateral value / min ratio)
+             uint256 maxDebtAllowed = (collateralValueUSD * BASIS_POINTS) / minCollateralizationRatio;
         
-        // Calculate maximum debt allowed (collateral value / min ratio)
-        uint256 maxDebtAllowed = (collateralValueUSD * BASIS_POINTS) / minCollateralizationRatio;
-        
-        // Subtract existing debt to get remaining mintable amount
-        if (maxDebtAllowed > position.stablecoinDebt) {
-            return maxDebtAllowed - position.stablecoinDebt;
-        } else {
+            // Subtract existing debt to get remaining mintable amount
+            if (maxDebtAllowed > position.stablecoinDebt) {
+                return maxDebtAllowed - position.stablecoinDebt;
+            } else {
             return 0;
         }
+    } catch {
+        revert StaleOracleData();
+    
+    }
     }
 
     /**
@@ -432,6 +436,16 @@ contract CollateralManager is ICollateralManager, ReentrancyGuard, AccessControl
         _unpause();
     }
 
+
+    /**
+     * @notice Check if a position is eligible for liquidation
+     * @param user Address to check
+     * @return True if position is liquidatable
+     */
+    function isLiquidatable(address user) external view returns (bool) {
+        uint256 ratio = getCollateralizationRatio(user);
+        return ratio < minCollateralizationRatio;
+    }
 
     /**
      * @dev Execute liquidation called by LiquidationEngine
