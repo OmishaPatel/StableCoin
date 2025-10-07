@@ -1,0 +1,17 @@
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: stablecoin-postgres
+    environment:
+      POSTGRES_DB: stablecoin_db
+      POSTGRES_USER: stablecoin_user
+      POSTGRES_PASSWORD: stablecoin_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./src/migrations:/docker-entrypoint-initdb.d
+
+volumes:
+  postgres_data:
