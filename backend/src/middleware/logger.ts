@@ -3,7 +3,7 @@ import winston from 'winston';
 import { config } from '../config';
 
 // Create Winston logger instance
-const logger = winston.createLogger({
+const baseLogger = winston.createLogger({
   level: config.logging.level,
   format: winston.format.combine(
     winston.format.timestamp(),
@@ -20,9 +20,47 @@ const logger = winston.createLogger({
 });
 
 if (config.environment !== 'production') {
-  logger.add(new winston.transports.Console({
-    format: winston.format.simple()
+  baseLogger.add(new winston.transports.Console({
+    format: winston.format.combine(
+      winston.format.colorize(),
+      winston.format.simple()
+    )
   }));
+}
+
+/**
+ * Logger class that provides contextual logging
+ * Compatible with both Winston and simple console logging patterns
+ */
+export class Logger {
+  private context: string;
+  private logger: winston.Logger;
+
+  constructor(context: string = 'App') {
+    this.context = context;
+    this.logger = baseLogger.child({ context });
+  }
+
+  debug(message: string, ...args: any[]): void {
+    this.logger.debug(message, { args });
+  }
+
+  info(message: string, ...args: any[]): void {
+    this.logger.info(message, { args });
+  }
+
+  warn(message: string, ...args: any[]): void {
+    this.logger.warn(message, { args });
+  }
+
+  error(message: string, ...args: any[]): void {
+    this.logger.error(message, { args });
+  }
+
+  setContext(context: string): void {
+    this.context = context;
+    this.logger = baseLogger.child({ context });
+  }
 }
 
 // Express middleware for request logging
@@ -31,7 +69,7 @@ export const requestLogger = (req: Request, res: Response, next: NextFunction) =
   
   res.on('finish', () => {
     const duration = Date.now() - start;
-    logger.info('HTTP Request', {
+    baseLogger.info('HTTP Request', {
       method: req.method,
       url: req.url,
       statusCode: res.statusCode,
@@ -44,4 +82,6 @@ export const requestLogger = (req: Request, res: Response, next: NextFunction) =
   next();
 };
 
-export { logger };
+// Export both the base logger and the Logger class
+export { baseLogger as logger };
+export default Logger;
