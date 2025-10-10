@@ -1,6 +1,6 @@
-import { EventMonitorService } from '@/services/EventMonitorService';
-import { DatabaseService } from '@/services/DatabaseService';
-import Logger from '@/middleware/logger';
+import { EventMonitorService } from '../services/EventMonitorService';
+import { DatabaseService } from '../services/DatabaseService';
+import { logger } from '../middleware/logger';
 import { Pool } from 'pg';
 
 // Contract ABIs (simplified for key events)
@@ -22,7 +22,7 @@ export function createEventMonitor(
     liquidationEngine: string;
   },
   dbPool: Pool,
-  logger: Logger
+  loggerInstance: typeof logger
 ): EventMonitorService {
   
   const config = {
@@ -45,16 +45,18 @@ export function createEventMonitor(
   };
   
   const dbService = new DatabaseService(dbPool);
-  return new EventMonitorService(config, dbService, logger);
+  return new EventMonitorService(config, dbService, loggerInstance);
 }
 
 // Usage in main application
 export async function startEventMonitoring(): Promise<EventMonitorService> {
   const dbPool = new Pool({
-    connectionString: process.env.DATABASE_URL
+    host: process.env.DB_HOST,
+    port: parseInt(process.env.DB_PORT),
+    database: process.env.DB_NAME,
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
   });
-  
-  const logger = new Logger('EventMonitor');
   
   const eventMonitor = createEventMonitor(
     process.env.RPC_URL!,

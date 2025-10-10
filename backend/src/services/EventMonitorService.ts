@@ -1,7 +1,6 @@
 import { ethers } from 'ethers';
 import { EventEmitter } from 'events';
-import { DatabaseService } from '@/services/DatabaseService';
-import Logger from '@/middleware/logger';
+import { DatabaseService } from './DatabaseService';
 import { PoolClient } from 'pg';
 
 interface ContractEvent {
@@ -32,11 +31,13 @@ export class EventMonitorService extends EventEmitter {
   private lastProcessedBlock: number = 0;
   private isRunning: boolean = false;
   private processingQueue: ContractEvent[] = [];
+  private isProcessing: boolean = false;
+  private blockQueue: number[] = [];
   
   constructor(
     private config: MonitorConfig,
     private db: DatabaseService,
-    private logger: Logger
+    private logger: any
   ) {
     super();
     this.provider = new ethers.JsonRpcProvider(config.rpcUrl);
@@ -62,11 +63,13 @@ export class EventMonitorService extends EventEmitter {
     
     // Get last processed block from database
     this.lastProcessedBlock = await this.db.getLastProcessedBlock();
+    this.logger.info(`Starting from block ${this.lastProcessedBlock}`);
     
     // Start listening for new blocks
     this.provider.on('block', this.handleNewBlock.bind(this));
+    this.logger.info('Block listener attached');
     
-    // Process any missed events
+    // Process any missed events immediately
     await this.processMissedEvents();
     
     this.emit('started');
@@ -90,19 +93,57 @@ export class EventMonitorService extends EventEmitter {
       // Wait for confirmation blocks before processing
       const confirmedBlock = blockNumber - this.config.confirmationBlocks;
       
+      this.logger.info(`New block ${blockNumber}, confirmed block ${confirmedBlock}, last processed ${this.lastProcessedBlock}`);
+      
       if (confirmedBlock <= this.lastProcessedBlock) return;
       
-      // Process blocks sequentially to maintain order
+      // Add blocks to queue for sequential processing
       for (let block = this.lastProcessedBlock + 1; block <= confirmedBlock; block++) {
-        await this.processBlock(block);
+        if (!this.blockQueue.includes(block)) {
+          this.blockQueue.push(block);
+        }
       }
       
-      this.lastProcessedBlock = confirmedBlock;
-      await this.db.updateLastProcessedBlock(confirmedBlock);
+      // Process blocks sequentially (non-concurrent)
+      await this.processBlockQueue();
       
     } catch (error) {
       this.logger.error('Error handling new block:', error);
       this.emit('error', error);
+    }
+  }
+
+  private async processBlockQueue(): Promise<void> {
+    // Prevent concurrent processing
+    if (this.isProcessing) {
+      this.logger.debug('Block processing already in progress, skipping');
+      return;
+    }
+
+    this.isProcessing = true;
+    
+    try {
+      // Process blocks in order
+      while (this.blockQueue.length > 0) {
+        const block = this.blockQueue.shift()!;
+        
+        // Skip if already processed
+        if (block <= this.lastProcessedBlock) continue;
+        
+        this.logger.info(`Processing block ${block} sequentially`);
+        await this.processBlock(block);
+        
+        // Update last processed block after each successful block
+        this.lastProcessedBlock = block;
+        await this.db.updateLastProcessedBlock(block);
+        
+        this.logger.info(`Successfully processed block ${block}`);
+      }
+    } catch (error) {
+      this.logger.error('Error in block queue processing:', error);
+      throw error;
+    } finally {
+      this.isProcessing = false;
     }
   }
 
@@ -117,6 +158,7 @@ export class EventMonitorService extends EventEmitter {
           address, 
           blockNumber
         );
+        this.logger.info(`Found ${contractEvents.length} events in block ${blockNumber} for contract ${address}`);
         events.push(...contractEvents);
       } catch (error) {
         this.logger.error(`Error getting events for contract ${address}:`, error);
@@ -124,12 +166,31 @@ export class EventMonitorService extends EventEmitter {
       }
     }
     
-    // Add events to processing queue
-    this.processingQueue.push(...events);
-    
-    // Process batch if queue is full
-    if (this.processingQueue.length >= this.config.batchSize) {
-      await this.processEventBatch();
+    if (events.length > 0) {
+      this.logger.info(`Processing ${events.length} events from block ${blockNumber}`);
+      
+      // Sort events by log index to ensure correct order within the block
+      events.sort((a, b) => a.logIndex - b.logIndex);
+      
+      // Process events immediately in the correct order
+      for (const event of events) {
+        await this.processSingleEvent(event);
+      }
+    }
+  }
+
+  private async processSingleEvent(event: ContractEvent): Promise<void> {
+    try {
+      await this.db.transaction(async (trx) => {
+        await this.processEvent(event, trx);
+      });
+      
+      this.logger.debug(`Successfully processed event ${event.eventName} from block ${event.blockNumber}`);
+      this.emit('eventProcessed', event);
+      
+    } catch (error) {
+      this.logger.error(`Error processing single event ${event.eventName}:`, error);
+      throw error;
     }
   }
 
@@ -140,41 +201,53 @@ export class EventMonitorService extends EventEmitter {
   ): Promise<ContractEvent[]> {
     const events: ContractEvent[] = [];
     
-    // Get block to extract timestamp
-    const block = await this.provider.getBlock(blockNumber);
-    if (!block) return events;
-    
-    // Query events for this specific block
-    const filter = {
-      address: address,
-      fromBlock: blockNumber,
-      toBlock: blockNumber
-    };
-    
-    const logs = await this.provider.getLogs(filter);
-    
-    for (const log of logs) {
-      try {
-        const parsedLog = contract.interface.parseLog({
-          topics: log.topics,
-          data: log.data
-        });
-        
-        if (parsedLog) {
-          events.push({
-            contractAddress: address,
-            eventName: parsedLog.name,
-            blockNumber: log.blockNumber,
-            transactionHash: log.transactionHash,
-            logIndex: log.index,
-            args: parsedLog.args,
-            timestamp: block.timestamp
-          });
-        }
-      } catch (error) {
-        // Skip unparseable logs (might be from other contracts)
-        continue;
+    try {
+      // Get block to extract timestamp
+      const block = await this.provider.getBlock(blockNumber);
+      if (!block) {
+        this.logger.warn(`Block ${blockNumber} not found`);
+        return events;
       }
+      
+      // Query events for this specific block
+      const filter = {
+        address: address,
+        fromBlock: blockNumber,
+        toBlock: blockNumber
+      };
+      
+      this.logger.debug(`Querying events for contract ${address} in block ${blockNumber}`);
+      const logs = await this.provider.getLogs(filter);
+      this.logger.debug(`Found ${logs.length} raw logs in block ${blockNumber} for contract ${address}`);
+      
+      for (const log of logs) {
+        try {
+          const parsedLog = contract.interface.parseLog({
+            topics: log.topics,
+            data: log.data
+          });
+          
+          if (parsedLog) {
+            this.logger.info(`Parsed event: ${parsedLog.name} from ${address} in block ${blockNumber}`);
+            events.push({
+              contractAddress: address,
+              eventName: parsedLog.name,
+              blockNumber: log.blockNumber,
+              transactionHash: log.transactionHash,
+              logIndex: log.index,
+              args: parsedLog.args,
+              timestamp: block.timestamp
+            });
+          }
+        } catch (parseError) {
+          // Skip unparseable logs (might be from other contracts)
+          this.logger.debug(`Could not parse log in block ${blockNumber}:`, parseError);
+          continue;
+        }
+      }
+    } catch (error) {
+      this.logger.error(`Error getting events for contract ${address} in block ${blockNumber}:`, error);
+      throw error;
     }
     
     return events;
@@ -204,14 +277,18 @@ export class EventMonitorService extends EventEmitter {
   }
 
   private async processEvent(event: ContractEvent, trx?: PoolClient): Promise<void> {
-    // Store raw event data
+    // Store raw event data with BigInt serialization
+    const serializedArgs = JSON.stringify(event.args, (key, value) =>
+      typeof value === 'bigint' ? value.toString() : value
+    );
+    
     await this.db.insertEvent({
       contract_address: event.contractAddress,
       event_name: event.eventName,
       block_number: event.blockNumber,
       transaction_hash: event.transactionHash,
       log_index: event.logIndex,
-      event_data: JSON.stringify(event.args),
+      event_data: serializedArgs,
       timestamp: new Date(event.timestamp * 1000),
       processed: false
     }, trx);
@@ -223,6 +300,8 @@ export class EventMonitorService extends EventEmitter {
   }
 
   private async processSpecificEvent(event: ContractEvent, trx?: PoolClient): Promise<void> {
+    this.logger.info(`Processing event: ${event.eventName} from ${event.contractAddress}`);
+    
     switch (event.eventName) {
       case 'CollateralDeposited':
         await this.handleCollateralDeposited(event, trx);
@@ -244,46 +323,80 @@ export class EventMonitorService extends EventEmitter {
   private async handleCollateralDeposited(event: ContractEvent, trx?: PoolClient): Promise<void> {
     const [user, amount] = event.args;
     
-    await this.db.updateUserCollateral(user, amount, 'deposit', trx);
+    this.logger.info(`Processing CollateralDeposited: user=${user}, amount=${amount.toString()}`);
+    
+    // Convert BigInt to string for database storage
+    const amountStr = amount.toString();
+    
+    // IMPORTANT: Update user collateral FIRST to ensure user exists in database
+    await this.db.updateUserCollateral(user, amountStr, 'deposit', trx);
+    
+    // Convert wei to token units for database storage
+    const amountTokens = (Number(amount) / 1e18).toString();
+    
+    // THEN insert transaction record
     await this.db.insertTransaction({
       tx_hash: event.transactionHash,
-      user_address: user,
+      user_address: user.toLowerCase(),
       transaction_type: 'deposit',
-      amount: amount.toString(),
+      amount: amountTokens,
       block_number: event.blockNumber,
       timestamp: new Date(event.timestamp * 1000),
       status: 'confirmed'
     }, trx);
+    
+    this.logger.info(`Successfully processed CollateralDeposited for user ${user}`);
   }
 
   private async handleStablecoinMinted(event: ContractEvent, trx?: PoolClient): Promise<void> {
     const [user, amount] = event.args;
     
-    await this.db.updateUserDebt(user, amount, 'increase', trx);
+    this.logger.info(`Processing StablecoinMinted: user=${user}, amount=${amount.toString()}`);
+    
+    // Convert BigInt to string for database storage
+    const amountStr = amount.toString();
+    
+    await this.db.updateUserDebt(user, amountStr, 'increase', trx);
+    // Convert wei to token units for database storage
+    const amountTokens = (Number(amount) / 1e18).toString();
+    
     await this.db.insertTransaction({
       tx_hash: event.transactionHash,
-      user_address: user,
+      user_address: user.toLowerCase(),
       transaction_type: 'mint',
-      amount: amount.toString(),
+      amount: amountTokens,
       block_number: event.blockNumber,
       timestamp: new Date(event.timestamp * 1000),
       status: 'confirmed'
     }, trx);
+    
+    this.logger.info(`Successfully processed StablecoinMinted for user ${user}`);
   }
 
   private async handleStablecoinRedeemed(event: ContractEvent, trx?: PoolClient): Promise<void> {
     const [user, amount] = event.args;
     
-    await this.db.updateUserDebt(user, amount, 'decrease', trx);
+    this.logger.info(`Processing StablecoinRedeemed: user=${user}, amount=${amount.toString()}`);
+    
+    // Convert BigInt to string for database storage
+    const amountStr = amount.toString();
+    
+    await this.db.updateUserDebt(user, amountStr, 'decrease', trx);
+    
+    // Convert wei to token units for database storage
+    const amountTokens = (Number(amount) / 1e18).toString();
+    
     await this.db.insertTransaction({
       tx_hash: event.transactionHash,
-      user_address: user,
+      user_address: user.toLowerCase(), // Ensure consistent case
       transaction_type: 'redeem',
-      amount: amount.toString(),
+      amount: amountTokens,
       block_number: event.blockNumber,
       timestamp: new Date(event.timestamp * 1000),
       status: 'confirmed'
     }, trx);
+    
+    this.logger.info(`Successfully processed StablecoinRedeemed for user ${user}`);
   }
 
   private async handlePositionLiquidated(event: ContractEvent, trx?: PoolClient): Promise<void> {
@@ -333,33 +446,97 @@ export class EventMonitorService extends EventEmitter {
     }
   }
 
-  private async processMissedEvents(): Promise<void> {
+  async processMissedEvents(): Promise<void> {
     const currentBlock = await this.provider.getBlockNumber();
     const confirmedBlock = currentBlock - this.config.confirmationBlocks;
     
-    if (confirmedBlock <= this.lastProcessedBlock) return;
+    this.logger.info(`Current block: ${currentBlock}, Confirmed block: ${confirmedBlock}, Last processed: ${this.lastProcessedBlock}`);
+    
+    // If starting from block 0 (fresh database), sync existing blockchain state first
+    if (this.lastProcessedBlock === 0) {
+      await this.syncExistingPositions();
+    }
+    
+    if (confirmedBlock <= this.lastProcessedBlock) {
+      this.logger.info('No missed events to process');
+      return;
+    }
     
     this.logger.info(`Processing missed events from block ${this.lastProcessedBlock + 1} to ${confirmedBlock}`);
     
-    // Process in chunks to avoid overwhelming the system
-    const chunkSize = 1000;
-    for (let start = this.lastProcessedBlock + 1; start <= confirmedBlock; start += chunkSize) {
-      const end = Math.min(start + chunkSize - 1, confirmedBlock);
-      await this.processBlockRange(start, end);
-    }
-  }
-
-  private async processBlockRange(startBlock: number, endBlock: number): Promise<void> {
-    for (let block = startBlock; block <= endBlock; block++) {
-      await this.processBlock(block);
-      
-      // Process any queued events
-      if (this.processingQueue.length >= this.config.batchSize) {
-        await this.processEventBatch();
+    // Add missed blocks to queue for sequential processing
+    for (let block = this.lastProcessedBlock + 1; block <= confirmedBlock; block++) {
+      if (!this.blockQueue.includes(block)) {
+        this.blockQueue.push(block);
       }
     }
     
-    // Process remaining events
-    await this.processEventBatch();
+    // Process all queued blocks sequentially
+    await this.processBlockQueue();
+    
+    this.logger.info(`Completed processing missed events up to block ${this.lastProcessedBlock}`);
   }
+
+  /**
+   * Sync existing blockchain positions to database when starting fresh
+   * This handles cases where the database was reset but blockchain state persists
+   */
+  private async syncExistingPositions(): Promise<void> {
+    this.logger.info('Syncing existing blockchain positions to database...');
+    
+    try {
+      // Get all CollateralManager contracts
+      for (const [address, contract] of this.contracts) {
+        // Check if this is a CollateralManager contract by looking for userPositions method
+        try {
+          // Get all historical CollateralDeposited events to find users with positions
+          const filter = contract.filters.CollateralDeposited();
+          const events = await contract.queryFilter(filter, 0, 'latest');
+          
+          const uniqueUsers = new Set<string>();
+          for (const event of events) {
+            if (event.args && event.args[0]) {
+              uniqueUsers.add(event.args[0].toLowerCase());
+            }
+          }
+          
+          this.logger.info(`Found ${uniqueUsers.size} unique users with collateral deposits`);
+          
+          // Sync each user's current position
+          for (const userAddress of uniqueUsers) {
+            try {
+              // Get current position from blockchain
+              const position = await contract.userPositions(userAddress);
+              const [collateralAmount, stablecoinDebt] = position;
+              
+              if (collateralAmount > 0n || stablecoinDebt > 0n) {
+                // Convert to token units for database
+                const collateralTokens = (Number(collateralAmount) / 1e18).toString();
+                const debtTokens = (Number(stablecoinDebt) / 1e18).toString();
+                
+                // Update database with current blockchain state
+                await this.db.updateUserCollateral(userAddress, collateralAmount.toString(), 'sync');
+                if (stablecoinDebt > 0n) {
+                  await this.db.updateUserDebt(userAddress, stablecoinDebt.toString(), 'increase');
+                }
+                
+                this.logger.info(`Synced user ${userAddress}: ${collateralTokens} ETH collateral, ${debtTokens} SUSD debt`);
+              }
+            } catch (error) {
+              this.logger.warn(`Failed to sync position for user ${userAddress}:`, error);
+            }
+          }
+        } catch (error) {
+          this.logger.debug(`Contract ${address} does not appear to be CollateralManager:`, error);
+        }
+      }
+      
+      this.logger.info('Completed syncing existing positions');
+    } catch (error) {
+      this.logger.error('Error syncing existing positions:', error);
+      throw error;
+    }
+  }
+
+
 }

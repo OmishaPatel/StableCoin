@@ -1,8 +1,8 @@
 import { Pool, PoolClient } from 'pg';
-import { SystemStateModel } from '@/models/SystemState';
-import { SystemEventModel, CreateSystemEventData } from '@/models/SystemEvent';
-import { UserModel } from '@/models/User';
-import { TransactionModel } from '@/models/Transaction';
+import { SystemStateModel } from '../models/SystemState';
+import { SystemEventModel, CreateSystemEventData } from '../models/SystemEvent';
+import { UserModel } from '../models/User';
+import { TransactionModel } from '../models/Transaction';
 
 export interface EventRecord {
   contract_address: string;
@@ -110,8 +110,7 @@ export class DatabaseService {
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       ON CONFLICT (tx_hash) DO UPDATE SET
         status = EXCLUDED.status,
-        block_number = EXCLUDED.block_number,
-        updated_at = CURRENT_TIMESTAMP
+        block_number = EXCLUDED.block_number
       RETURNING *;
     `;
     
@@ -137,28 +136,69 @@ export class DatabaseService {
   async updateUserCollateral(
     userAddress: string, 
     amount: string, 
-    operation: 'deposit' | 'withdraw',
+    operation: 'deposit' | 'withdraw' | 'sync',
     client?: PoolClient
   ): Promise<void> {
-    const executor = client || this.pool;
-    
-    // Get current user or create if doesn't exist
-    const currentUser = await this.user.getUserByAddress(userAddress);
-    const currentCollateral = currentUser?.collateralAmount || '0';
-    
-    // Calculate new collateral amount
-    const currentAmount = BigInt(currentCollateral);
-    const changeAmount = BigInt(amount);
-    const newAmount = operation === 'deposit' 
-      ? currentAmount + changeAmount 
-      : currentAmount - changeAmount;
-    
-    // Update user with new collateral amount
-    await this.user.upsertUser({
-      address: userAddress,
-      collateralAmount: newAmount.toString(),
-      lastUpdateTimestamp: new Date()
-    });
+    try {
+      // Use the transaction client if provided, otherwise use pool
+      const executor = client || this.pool;
+      
+      // Get current user within the same transaction context
+      const userQuery = 'SELECT * FROM users WHERE address = $1';
+      const userResult = await executor.query(userQuery, [userAddress.toLowerCase()]);
+      const currentUser = userResult.rows[0];
+      
+      const currentCollateral = currentUser?.collateral_amount || '0';
+      
+      let newAmountEth: string;
+      
+      if (operation === 'sync') {
+        // For sync operation, amount is already in wei - set it directly
+        newAmountEth = (Number(BigInt(amount)) / 1e18).toString();
+      } else {
+        // Calculate new collateral amount using BigInt for precision
+        const currentAmount = BigInt(parseFloat(currentCollateral) * 1e18); // Convert to wei
+        const changeAmount = BigInt(amount);
+        const newAmount = operation === 'deposit' 
+          ? currentAmount + changeAmount 
+          : currentAmount - changeAmount;
+        
+        // Ensure amount doesn't go negative
+        if (newAmount < 0n) {
+          throw new Error(`Insufficient collateral: trying to ${operation} ${amount} but only have ${currentCollateral}`);
+        }
+        
+        // Convert back to ETH units (from wei)
+        newAmountEth = (Number(newAmount) / 1e18).toString();
+      }
+      
+      // Update user with new collateral amount using the same transaction
+      const upsertQuery = `
+        INSERT INTO users (address, collateral_amount, stablecoin_debt, is_active, last_update_timestamp)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (address) DO UPDATE SET
+          collateral_amount = EXCLUDED.collateral_amount,
+          last_update_timestamp = EXCLUDED.last_update_timestamp,
+          is_active = EXCLUDED.is_active
+      `;
+      
+      await executor.query(upsertQuery, [
+        userAddress.toLowerCase(),
+        newAmountEth,
+        currentUser?.stablecoin_debt || '0',
+        true,
+        new Date()
+      ]);
+      
+      if (operation === 'sync') {
+        console.log(`Synced user ${userAddress} collateral: ${currentCollateral} -> ${newAmountEth} (blockchain sync)`);
+      } else {
+        console.log(`Updated user ${userAddress} collateral: ${currentCollateral} -> ${newAmountEth} (${operation} ${amount})`);
+      }
+    } catch (error) {
+      console.error(`Error updating user collateral for ${userAddress}:`, error);
+      throw error;
+    }
   }
 
   /**
@@ -171,25 +211,55 @@ export class DatabaseService {
     operation: 'increase' | 'decrease',
     client?: PoolClient
   ): Promise<void> {
-    const executor = client || this.pool;
-    
-    // Get current user or create if doesn't exist
-    const currentUser = await this.user.getUserByAddress(userAddress);
-    const currentDebt = currentUser?.stablecoinDebt || '0';
-    
-    // Calculate new debt amount
-    const currentAmount = BigInt(currentDebt);
-    const changeAmount = BigInt(amount);
-    const newAmount = operation === 'increase' 
-      ? currentAmount + changeAmount 
-      : currentAmount - changeAmount;
-    
-    // Update user with new debt amount
-    await this.user.upsertUser({
-      address: userAddress,
-      stablecoinDebt: newAmount.toString(),
-      lastUpdateTimestamp: new Date()
-    });
+    try {
+      // Use the transaction client if provided, otherwise use pool
+      const executor = client || this.pool;
+      
+      // Get current user within the same transaction context
+      const userQuery = 'SELECT * FROM users WHERE address = $1';
+      const userResult = await executor.query(userQuery, [userAddress.toLowerCase()]);
+      const currentUser = userResult.rows[0];
+      
+      const currentDebt = currentUser?.stablecoin_debt || '0';
+      
+      // Convert current debt from token units to wei for calculation
+      const currentDebtWei = BigInt(parseFloat(currentDebt) * 1e18);
+      const changeAmountWei = BigInt(amount);
+      const newAmountWei = operation === 'increase' 
+        ? currentDebtWei + changeAmountWei 
+        : currentDebtWei - changeAmountWei;
+      
+      // Ensure amount doesn't go negative
+      if (newAmountWei < 0n) {
+        throw new Error(`Insufficient debt: trying to ${operation} ${amount} but only have ${currentDebt} (${currentDebtWei} wei)`);
+      }
+      
+      // Convert back to token units for database storage
+      const newAmountTokens = (Number(newAmountWei) / 1e18).toString();
+      
+      // Update user with new debt amount using the same transaction
+      const upsertQuery = `
+        INSERT INTO users (address, collateral_amount, stablecoin_debt, is_active, last_update_timestamp)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (address) DO UPDATE SET
+          stablecoin_debt = EXCLUDED.stablecoin_debt,
+          last_update_timestamp = EXCLUDED.last_update_timestamp,
+          is_active = EXCLUDED.is_active
+      `;
+      
+      await executor.query(upsertQuery, [
+        userAddress.toLowerCase(),
+        currentUser?.collateral_amount || '0',
+        newAmountTokens,
+        true,
+        new Date()
+      ]);
+      
+      console.log(`Updated user ${userAddress} debt: ${currentDebt} -> ${newAmountTokens} (${operation} ${amount} wei)`);
+    } catch (error) {
+      console.error(`Error updating user debt for ${userAddress}:`, error);
+      throw error;
+    }
   }
 
   /**

@@ -9,10 +9,12 @@ import { errorHandler } from './middleware/errorHandler';
 import { healthRoutes } from './routes/health';
 import { userRoutes } from './routes/users';
 import { systemRoutes } from './routes/system';
+import { startEventMonitoring } from './config/eventMonitor';
 
 class StablecoinBackend {
   private app: express.Application;
   private server: any;
+  private eventMonitor: any;
 
   constructor() {
     this.app = express();
@@ -99,6 +101,18 @@ class StablecoinBackend {
       await db.query('SELECT NOW()');
       console.log('✅ Database connection established');
 
+      // Start EventMonitor if contract addresses are configured
+      if (process.env.COLLATERAL_MANAGER_ADDRESS && process.env.LIQUIDATION_ENGINE_ADDRESS) {
+        try {
+          this.eventMonitor = await startEventMonitoring();
+          console.log('🔍 Event monitoring started');
+        } catch (error) {
+          console.warn('⚠️ Event monitoring failed to start:', error);
+        }
+      } else {
+        console.log('⏳ Event monitoring disabled - contract addresses not configured');
+      }
+
       // Start server
       const port = config.server.port;
       this.server = this.app.listen(port, () => {
@@ -119,6 +133,12 @@ class StablecoinBackend {
 
   private async shutdown(): Promise<void> {
     console.log('🛑 Shutting down server...');
+    
+    // Stop event monitor
+    if (this.eventMonitor) {
+      await this.eventMonitor.stop();
+      console.log('🔍 Event monitoring stopped');
+    }
     
     if (this.server) {
       this.server.close();
