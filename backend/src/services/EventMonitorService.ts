@@ -495,8 +495,24 @@ export class EventMonitorService extends EventEmitter {
           
           const uniqueUsers = new Set<string>();
           for (const event of events) {
-            if (event.args && event.args[0]) {
-              uniqueUsers.add(event.args[0].toLowerCase());
+            try {
+              // Check if event is already parsed (EventLog) or needs parsing (Log)
+              if ('args' in event && event.args && event.args[0]) {
+                // EventLog - already parsed
+                uniqueUsers.add(event.args[0].toLowerCase());
+              } else {
+                // Log - needs manual parsing
+                const parsedLog = contract.interface.parseLog({
+                  topics: event.topics,
+                  data: event.data
+                });
+                if (parsedLog && parsedLog.args && parsedLog.args[0]) {
+                  uniqueUsers.add(parsedLog.args[0].toLowerCase());
+                }
+              }
+            } catch (parseError) {
+              this.logger.debug(`Could not parse historical event:`, parseError);
+              continue;
             }
           }
           
