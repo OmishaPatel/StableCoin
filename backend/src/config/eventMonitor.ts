@@ -50,19 +50,31 @@ export function createEventMonitor(
 
 // Usage in main application
 export async function startEventMonitoring(): Promise<EventMonitorService> {
+  // Validate required environment variables
+  const requiredEnvVars = {
+    DB_HOST: process.env.DB_HOST || 'localhost',
+    DB_PORT: process.env.DB_PORT || '5432',
+    DB_NAME: process.env.DB_NAME || 'stablecoin_db',
+    DB_USER: process.env.DB_USER || 'stablecoin_user',
+    DB_PASSWORD: process.env.DB_PASSWORD || '',
+    RPC_URL: process.env.RPC_URL || 'http://127.0.0.1:8545',
+    COLLATERAL_MANAGER_ADDRESS: process.env.COLLATERAL_MANAGER_ADDRESS || '',
+    LIQUIDATION_ENGINE_ADDRESS: process.env.LIQUIDATION_ENGINE_ADDRESS || ''
+  };
+
   const dbPool = new Pool({
-    host: process.env.DB_HOST,
-    port: parseInt(process.env.DB_PORT),
-    database: process.env.DB_NAME,
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
+    host: requiredEnvVars.DB_HOST,
+    port: parseInt(requiredEnvVars.DB_PORT),
+    database: requiredEnvVars.DB_NAME,
+    user: requiredEnvVars.DB_USER,
+    password: requiredEnvVars.DB_PASSWORD,
   });
   
   const eventMonitor = createEventMonitor(
-    process.env.RPC_URL!,
+    requiredEnvVars.RPC_URL,
     {
-      collateralManager: process.env.COLLATERAL_MANAGER_ADDRESS!,
-      liquidationEngine: process.env.LIQUIDATION_ENGINE_ADDRESS!
+      collateralManager: requiredEnvVars.COLLATERAL_MANAGER_ADDRESS,
+      liquidationEngine: requiredEnvVars.LIQUIDATION_ENGINE_ADDRESS
     },
     dbPool,
     logger

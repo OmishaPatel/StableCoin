@@ -3,13 +3,13 @@ import { Pool } from 'pg';
 
 export interface User {
   address: string;
-  collateralAmount: string;
-  stablecoinDebt: string;
-  collateralizationRatio: number | null;
-  lastUpdateTimestamp: Date | null;
-  isActive: boolean;
-  createdAt: Date;
-  updatedAt: Date;
+  collateral_amount: string;
+  stablecoin_debt: string;
+  collateralization_ratio: number | null;
+  last_update_timestamp: Date | null;
+  is_active: boolean;
+  created_at: Date;
+  updated_at: Date;
 }
 
 export class UserModel {
@@ -36,11 +36,11 @@ export class UserModel {
 
     const values = [
       userData.address,
-      userData.collateralAmount || '0',
-      userData.stablecoinDebt || '0',
-      userData.collateralizationRatio,
-      userData.lastUpdateTimestamp,
-      userData.isActive ?? true
+      userData.collateral_amount || '0',
+      userData.stablecoin_debt || '0',
+      userData.collateralization_ratio,
+      userData.last_update_timestamp,
+      userData.is_active ?? true
     ];
 
     const result = await this.db.query(query, values);
