@@ -88,7 +88,8 @@ export function getIntegrationScenarios(): TestScenario[] {
             console.log(`     🔍 Debug - expectedCollateral: ${expectedCollateral}`);
             
             if (result.apiImplemented) {
-              expect(result.data.collateralAmount).to.equal(expectedCollateral);
+              // Compare as floats to handle precision differences
+              expect(parseFloat(result.data.data.position.collateralAmount)).to.equal(parseFloat(expectedCollateral));
             } else {
               expect(result.simulatedData).to.not.be.undefined;
               expect(result.simulatedData.collateralAmount).to.equal(expectedCollateral);
@@ -104,7 +105,7 @@ export function getIntegrationScenarios(): TestScenario[] {
               WHERE user_address = $1 
               ORDER BY created_at DESC 
               LIMIT 5
-            `, [env.accounts.liquidator.address]);
+            `, [env.accounts.liquidator.address.toLowerCase()]);
             
             return { transactions: txQuery.rows };
           },

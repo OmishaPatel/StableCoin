@@ -4,6 +4,8 @@ import { Pool } from "pg";
 import axios from "axios";
 import { readFileSync } from "fs";
 import { E2ETestSuite, TestEnvironment } from "./E2ETestSuite";
+import { createEventMonitor } from "../../backend/src/config/eventMonitor";
+import { DatabaseService } from "../../backend/src/services/DatabaseService";
 
 async function setupTestEnvironment(): Promise<TestEnvironment> {
   console.log("🔧 Setting up E2E test environment...");
@@ -116,6 +118,70 @@ async function setupTestEnvironment(): Promise<TestEnvironment> {
     console.log("⚠️ Backend API not available - some tests will be skipped");
   }
   
+  // Initialize EventMonitor for E2E testing
+  let eventMonitor;
+  try {
+    // Reset the system state to start from block 0 for clean testing
+    await database.query('DELETE FROM system_state');
+    await database.query('DELETE FROM system_events');
+    await database.query('DELETE FROM transactions');
+    await database.query('DELETE FROM users');
+    console.log("🧹 Cleaned database for fresh EventMonitor start");
+
+    // Create a simple logger for testing
+    const logger = {
+      info: (msg: string, ...args: any[]) => console.log(`[EventMonitor] ${msg}`, ...args),
+      error: (msg: string, ...args: any[]) => console.error(`[EventMonitor] ${msg}`, ...args),
+      warn: (msg: string, ...args: any[]) => console.warn(`[EventMonitor] ${msg}`, ...args),
+      debug: (msg: string, ...args: any[]) => console.debug(`[EventMonitor] ${msg}`, ...args),
+    };
+
+    // Create EventMonitor with the same provider as the test
+    const { EventMonitorService } = await import("../../backend/src/services/EventMonitorService");
+    const { DatabaseService } = await import("../../backend/src/services/DatabaseService");
+    
+    // Use the same provider that Hardhat is using
+    const testProvider = ethers.provider;
+    
+    const eventMonitorConfig = {
+      rpcUrl: 'http://127.0.0.1:8545', // This will be ignored since we pass provider directly
+      contracts: [
+        {
+          address: await collateralManager.getAddress(),
+          abi: [
+            "event CollateralDeposited(address indexed user, uint256 amount)",
+            "event StablecoinMinted(address indexed user, uint256 amount)",
+            "event StablecoinRedeemed(address indexed user, uint256 amount)",
+            "event CollateralWithdrawn(address indexed user, uint256 amount)"
+          ],
+          startBlock: 0
+        },
+        {
+          address: await liquidationEngine.getAddress(),
+          abi: [
+            "event PositionLiquidated(address indexed user, address indexed liquidator, uint256 collateralAmount, uint256 debtAmount, uint256 penalty)"
+          ],
+          startBlock: 0
+        }
+      ],
+      batchSize: 10,
+      confirmationBlocks: 0, // No confirmation blocks for testing
+      maxRetries: 3
+    };
+    
+    const dbService = new DatabaseService(database);
+    eventMonitor = new EventMonitorService(eventMonitorConfig, dbService, logger as any);
+    
+    // Override the provider with the test provider
+    (eventMonitor as any).provider = testProvider;
+
+    // Start the event monitor
+    await eventMonitor.start();
+    console.log("🔍 Event monitoring started for E2E tests");
+  } catch (error) {
+    console.warn("⚠️ Event monitoring failed to start:", error);
+  }
+
   console.log("✅ Test environment ready");
   
   return {
@@ -123,7 +189,7 @@ async function setupTestEnvironment(): Promise<TestEnvironment> {
     accounts,
     database,
     api,
-    // eventMonitor will be added when implemented
+    eventMonitor,
   };
 }
 
@@ -137,6 +203,10 @@ async function main() {
     await testSuite.runAllScenarios();
     
     // Cleanup
+    if (env.eventMonitor) {
+      await env.eventMonitor.stop();
+      console.log("🔍 Event monitoring stopped");
+    }
     await env.database.end();
     
   } catch (error) {
