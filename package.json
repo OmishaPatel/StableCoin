@@ -10,8 +10,9 @@
     "compile": "hardhat compile",
     "test": "hardhat test",
     "test:coverage": "hardhat coverage",
-    "test:integration": "hardhat test test/integration/LocalSystemIntegration.test.ts --network hardhat",
+    "test:contract-integration": "hardhat test test/integration/ContractIntegration.test.ts --network hardhat",
     "deploy:local": "hardhat run scripts/deploy-local-system.ts --network hardhat",
+    "deploy:localhost": "hardhat run scripts/deploy-local-system.ts --network localhost", 
     "deploy:testnet": "hardhat run scripts/deploy-stablecoin.ts --network sepolia",
     "dev:setup": "hardhat run scripts/dev-setup.ts --network localhost",
     "node": "hardhat node",
@@ -19,7 +20,19 @@
     "clean": "hardhat clean",
     "typechain": "hardhat typechain",
     "backend:dev": "cd backend && npm run dev",
-    "backend:test": "cd backend && npm test"
+    "backend:test": "cd backend && npm test",
+    "test:e2e": "npx hardhat run test/e2e/runE2ETests.ts --network hardhat",
+    "test:e2e:setup": "cd backend && docker-compose up -d && sleep 5 && cd .. && npm run deploy:localhost",
+    "test:e2e:backend": "cd backend && npm start &",
+    "test:e2e:full": "npm run test:e2e:setup && npm run test:e2e:backend && sleep 3 && npm run test:e2e",
+    "test:e2e:localhost": "npx hardhat run test/e2e/runE2ETests.ts --network localhost",
+    
+    "test:contracts": "npx hardhat test",
+    "test:backend": "cd backend && npm test",
+    "test:integration": "npm run test:contracts && npm run test:e2e",
+    
+    "dev:full": "concurrently \"npx hardhat node\" \"cd backend && docker-compose up\" \"cd backend && npm run dev\"",
+    "dev:deploy": "npm run node & sleep 3 && npm run deploy:localhost"
   },
   "keywords": [
     "blockchain",
@@ -41,6 +54,7 @@
     "@typechain/hardhat": "^9.1.0",
     "@types/mocha": "^10.0.0",
     "@types/node": "^24.5.2",
+    "@types/pg": "^8.10.2",
     "chai": "^4.3.0",
     "ethers": "^6.15.0",
     "hardhat": "^2.26.3",
@@ -54,6 +68,8 @@
     "@chainlink/contracts": "^1.4.0",
     "@openzeppelin/contracts": "^5.4.0",
     "@openzeppelin/contracts-upgradeable": "^5.4.0",
-    "dotenv": "^17.2.2"
+    "dotenv": "^17.2.2",
+    "pg": "^8.11.0",
+    "axios": "^1.6.0"
   }
 }

@@ -17,7 +17,8 @@
     "sourceMap": true,
     "typeRoots": [
       "./node_modules/@types",
-      "./typechain-types"
+      "./typechain-types",
+      "./test/e2e"
     ]
   },
   "include": [
