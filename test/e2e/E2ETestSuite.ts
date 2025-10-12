@@ -7,6 +7,7 @@ import { getSmartContractScenarios } from "./scenarios/SmartContractScenarios";
 import { getBackendScenarios } from "./scenarios/BackendScenarios";
 import { getEventMonitoringScenarios } from "./scenarios/EventMonitoringScenarios";
 import { getIntegrationScenarios } from "./scenarios/IntegrationScenarios";
+import { getBlockchainServiceScenarios } from "./scenarios/BlockchainServiceScenarios";
 
 export interface TestEnvironment {
   // Blockchain components
@@ -63,7 +64,8 @@ export class E2ETestSuite {
       ...getSmartContractScenarios(),
       ...getBackendScenarios(),
       ...getEventMonitoringScenarios(),
-      ...getIntegrationScenarios()
+      ...getIntegrationScenarios(),
+      ...getBlockchainServiceScenarios()
     ];
   }
   

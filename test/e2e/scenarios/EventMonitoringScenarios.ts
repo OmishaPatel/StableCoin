@@ -1,4 +1,3 @@
-// test/e2e/scenarios/EventMonitoringScenarios.ts
 import { ethers } from "hardhat";
 import { expect } from "chai";
 import { TestScenario, TestEnvironment } from "../E2ETestSuite";

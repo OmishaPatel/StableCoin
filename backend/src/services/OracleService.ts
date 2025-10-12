@@ -66,11 +66,13 @@ export class OracleService {
         throw new Error('Invalid price data from Chainlink');
       }
 
-      // Cache the result
+      // Cache the result (handle BigInt serialization)
       await this.redis.setex(
         cacheKey, 
         this.config.cacheTimeout, 
-        JSON.stringify(priceData)
+        JSON.stringify(priceData, (key, value) => 
+          typeof value === 'bigint' ? value.toString() : value
+        )
       );
 
       logger.info(`Fetched fresh price: $${priceData.price}`);

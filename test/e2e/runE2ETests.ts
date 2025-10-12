@@ -74,6 +74,18 @@ async function setupTestEnvironment(): Promise<TestEnvironment> {
   
   console.log("✅ Contracts deployed successfully");
   
+  // Update environment variables for backend to use test contracts
+  process.env.CHAINLINK_ETH_USD_ADDRESS = await mockAggregator.getAddress();
+  process.env.CHAINLINK_BACKUP_ADDRESSES = await mockAggregator.getAddress();
+  process.env.STABLECOIN_TOKEN_ADDRESS = await stablecoinToken.getAddress();
+  process.env.COLLATERAL_MANAGER_ADDRESS = await collateralManager.getAddress();
+  process.env.PRICE_ORACLE_ADDRESS = await priceOracle.getAddress();
+  process.env.LIQUIDATION_ENGINE_ADDRESS = await liquidationEngine.getAddress();
+  
+  console.log(`🔧 Updated environment for E2E tests:`);
+  console.log(`   MockAggregator: ${await mockAggregator.getAddress()}`);
+  console.log(`   CollateralManager: ${await collateralManager.getAddress()}`);
+  
   const contracts = {
     mockAggregator,
     stablecoinToken,
