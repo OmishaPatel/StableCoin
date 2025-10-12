@@ -306,6 +306,43 @@ export class DatabaseService {
   async initializeState(startBlock: number = 0): Promise<void> {
     await this.systemState.initializeState(startBlock);
   }
+  async storeTransaction(transactionData: any): Promise<void> {
+  // Use existing insertTransaction method
+  await this.insertTransaction({
+    tx_hash: transactionData.txHash,
+    user_address: transactionData.userAddress,
+    transaction_type: transactionData.transactionType,
+    amount: transactionData.amount,
+    block_number: 0, // Will be updated when confirmed
+    timestamp: transactionData.timestamp,
+    status: transactionData.status,
+    metadata: JSON.stringify({
+      gasLimit: transactionData.gasLimit,
+      maxFeePerGas: transactionData.maxFeePerGas
+    })
+  });
+}
+
+async updateTransactionStatus(txHash: string, statusUpdate: any): Promise<void> {
+  const query = `
+    UPDATE transactions 
+    SET status = $2, block_number = $3, gas_used = $4, gas_price = $5
+    WHERE tx_hash = $1
+  `;
+  await this.pool.query(query, [
+    txHash,
+    statusUpdate.status,
+    statusUpdate.blockNumber || null,
+    statusUpdate.gasUsed || null,
+    statusUpdate.effectiveGasPrice || null
+  ]);
+}
+
+async getUserPosition(userAddress: string): Promise<any> {
+  const query = 'SELECT * FROM users WHERE address = $1';
+  const result = await this.pool.query(query, [userAddress.toLowerCase()]);
+  return result.rows[0] || null;
+}
 
   /**
    * Get comprehensive system health information

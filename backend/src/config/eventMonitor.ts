@@ -1,7 +1,10 @@
 import { EventMonitorService } from '../services/EventMonitorService';
 import { DatabaseService } from '../services/DatabaseService';
+import { OracleService } from '../services/OracleService';
 import { logger } from '../middleware/logger';
 import { Pool } from 'pg';
+import { ethers } from 'ethers';
+import { BlockchainConfig } from './blockchain';
 
 // Contract ABIs (simplified for key events)
 const COLLATERAL_MANAGER_ABI = [
@@ -45,7 +48,26 @@ export function createEventMonitor(
   };
   
   const dbService = new DatabaseService(dbPool);
-  return new EventMonitorService(config, dbService, loggerInstance);
+    // Create oracle service for price data
+  let oracleService: OracleService | undefined;
+  try {
+    const provider = new ethers.JsonRpcProvider(rpcUrl);
+    const redis = BlockchainConfig.getRedisInstance(); 
+    const oracleConfig = {
+      chainlinkAddress: process.env.CHAINLINK_ETH_USD_ADDRESS || '',
+      backupSources: process.env.CHAINLINK_BACKUP_ADDRESSES?.split(',') || [],
+      maxPriceAge: parseInt(process.env.ORACLE_MAX_PRICE_AGE || '3600'),
+      cacheTimeout: parseInt(process.env.ORACLE_CACHE_TIMEOUT || '300'),
+    };
+    
+    if (oracleConfig.chainlinkAddress) {
+      oracleService = new OracleService(provider, redis, oracleConfig);
+    }
+  } catch (error) {
+    loggerInstance.warn('Failed to create oracle service for event monitor:', error);
+  }
+
+  return new EventMonitorService(config, dbService, loggerInstance, oracleService);
 }
 
 // Usage in main application

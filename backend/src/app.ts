@@ -10,11 +10,13 @@ import { healthRoutes } from './routes/health';
 import { userRoutes } from './routes/users';
 import { systemRoutes } from './routes/system';
 import { startEventMonitoring } from './config/eventMonitor';
+import { BlockchainConfig } from './config/blockchain';
 
 class StablecoinBackend {
   private app: express.Application;
   private server: any;
   private eventMonitor: any;
+  private blockchainService: any;
 
   constructor() {
     this.app = express();
@@ -100,7 +102,17 @@ class StablecoinBackend {
       const db = DatabaseConfig.getInstance();
       await db.query('SELECT NOW()');
       console.log('✅ Database connection established');
-
+      // Initialize blockchain service
+      try {
+        this.blockchainService = BlockchainConfig.getBlockchainService();
+        console.log('🔗 Blockchain service initialized');
+        
+        // Test oracle connection
+        const priceData = await this.blockchainService.getCurrentPrice();
+        console.log(`📊 Oracle connected - ETH price: $${priceData.price}`);
+      } catch (error) {
+        console.warn('⚠️ Blockchain service initialization failed:', error);
+      }
       // Start EventMonitor if contract addresses are configured
       if (process.env.COLLATERAL_MANAGER_ADDRESS && process.env.LIQUIDATION_ENGINE_ADDRESS) {
         try {
@@ -138,6 +150,12 @@ class StablecoinBackend {
     if (this.eventMonitor) {
       await this.eventMonitor.stop();
       console.log('🔍 Event monitoring stopped');
+    }
+
+        // Close blockchain service
+    if (this.blockchainService) {
+      await BlockchainConfig.closeConnections();
+      console.log('🔗 Blockchain service closed');
     }
     
     if (this.server) {

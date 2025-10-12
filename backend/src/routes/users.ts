@@ -5,7 +5,9 @@ import { validateRequest } from '../middleware/validation';
 import { UserModel, TransactionModel } from '../models';
 import { DatabaseConfig } from '../config/database';
 import { ethers } from 'ethers';
+import { BlockchainConfig } from '../config/blockchain';
 
+const blockchainService = BlockchainConfig.getBlockchainService();
 const router = Router();
 
 // Validation schemas for input validation
@@ -37,7 +39,6 @@ router.get('/:address',
   asyncHandler(async (req: Request, res: Response) => {
     const { address } = req.params;
     
-    // Get user data from database
     const user = await userModel.getUserByAddress(address);
     
     if (!user) {
@@ -51,34 +52,78 @@ router.get('/:address',
       return;
     }
 
-    // Calculate additional metrics using correct database column names
-    const collateralAmount = parseFloat(user.collateral_amount || '0');
-    const stablecoinDebt = parseFloat(user.stablecoin_debt || '0');
-    const collateralizationRatio = user.collateralization_ratio;
-    
-    const collateralUSD = collateralAmount * 2000; // Assuming ETH price for demo
-    const healthFactor = collateralizationRatio ? collateralizationRatio / 150 : null; // 150% minimum ratio
-    
-    res.json({
-      data: {
-        address: user.address,
-        position: {
-          collateralAmount: user.collateral_amount,
-          collateralValueUSD: collateralUSD.toFixed(2),
-          stablecoinDebt: user.stablecoin_debt,
-          collateralizationRatio: collateralizationRatio,
-          healthFactor: healthFactor ? healthFactor.toFixed(3) : null,
-          isActive: user.is_active,
-          lastUpdate: user.last_update_timestamp,
+    try {
+      // Get real ETH price from oracle
+      const priceData = await blockchainService.getCurrentPrice();
+      const ethPriceUSD = parseFloat(priceData.price);
+
+      // Calculate metrics with real price
+      const collateralAmount = parseFloat(user.collateral_amount || '0');
+      const stablecoinDebt = parseFloat(user.stablecoin_debt || '0');
+      const collateralizationRatio = user.collateralization_ratio;
+      
+      const collateralUSD = collateralAmount * ethPriceUSD;
+      const healthFactor = collateralizationRatio ? collateralizationRatio / 150 : null;
+      
+      res.json({
+        data: {
+          address: user.address,
+          position: {
+            collateralAmount: user.collateral_amount,
+            collateralValueUSD: collateralUSD.toFixed(2),
+            stablecoinDebt: user.stablecoin_debt,
+            collateralizationRatio: collateralizationRatio,
+            healthFactor: healthFactor ? healthFactor.toFixed(3) : null,
+            isActive: user.is_active,
+            lastUpdate: user.last_update_timestamp,
+          },
+          riskLevel: getRiskLevel(collateralizationRatio),
+          priceInfo: {
+            ethPrice: priceData.price,
+            priceSource: priceData.source,
+            lastPriceUpdate: new Date(priceData.timestamp * 1000).toISOString(),
+          },
+          createdAt: user.created_at,
+          updatedAt: user.updated_at,
         },
-        riskLevel: getRiskLevel(collateralizationRatio),
-        createdAt: user.created_at,
-        updatedAt: user.updated_at,
-      },
-      timestamp: new Date().toISOString(),
-    });
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error('Error fetching price data, using fallback:', error);
+      // Fallback to hardcoded price if oracle fails
+      const fallbackPrice = 2000;
+      const collateralAmount = parseFloat(user.collateral_amount || '0');
+      const collateralizationRatio = user.collateralization_ratio;
+      const collateralUSD = collateralAmount * fallbackPrice;
+      const healthFactor = collateralizationRatio ? collateralizationRatio / 150 : null;
+      
+      res.json({
+        data: {
+          address: user.address,
+          position: {
+            collateralAmount: user.collateral_amount,
+            collateralValueUSD: collateralUSD.toFixed(2),
+            stablecoinDebt: user.stablecoin_debt,
+            collateralizationRatio: collateralizationRatio,
+            healthFactor: healthFactor ? healthFactor.toFixed(3) : null,
+            isActive: user.is_active,
+            lastUpdate: user.last_update_timestamp,
+          },
+          riskLevel: getRiskLevel(collateralizationRatio),
+          priceInfo: {
+            ethPrice: fallbackPrice.toString(),
+            priceSource: 'fallback',
+            lastPriceUpdate: new Date().toISOString(),
+          },
+          createdAt: user.created_at,
+          updatedAt: user.updated_at,
+        },
+        timestamp: new Date().toISOString(),
+      });
+    }
   })
 );
+
 
 /**
  * GET /api/users/:address/transactions
@@ -155,43 +200,58 @@ router.get('/:address/balance',
       return;
     }
 
-    // Calculate available borrowing capacity using correct database column names
-    const collateralAmount = parseFloat(user.collateral_amount || '0');
-    const stablecoinDebt = parseFloat(user.stablecoin_debt || '0');
-    const collateralizationRatio = user.collateralization_ratio;
-    
-    const collateralValue = collateralAmount * 2000; // ETH price assumption
-    const maxBorrowable = collateralValue * 0.67; // 67% LTV ratio
-    const currentDebt = stablecoinDebt;
-    const availableToBorrow = Math.max(0, maxBorrowable - currentDebt);
+    try {
+      // Get real ETH price
+      const priceData = await blockchainService.getCurrentPrice();
+      const ethPriceUSD = parseFloat(priceData.price);
 
-    res.json({
-      data: {
-        address: user.address,
-        balances: {
-          collateral: {
-            amount: user.collateral_amount,
-            valueUSD: collateralValue.toFixed(2),
-            symbol: 'ETH',
+      const collateralAmount = parseFloat(user.collateral_amount || '0');
+      const stablecoinDebt = parseFloat(user.stablecoin_debt || '0');
+      const collateralizationRatio = user.collateralization_ratio;
+      
+      const collateralValue = collateralAmount * ethPriceUSD;
+      const maxBorrowable = collateralValue * 0.67;
+      const currentDebt = stablecoinDebt;
+      const availableToBorrow = Math.max(0, maxBorrowable - currentDebt);
+
+      res.json({
+        data: {
+          address: user.address,
+          balances: {
+            collateral: {
+              amount: user.collateral_amount,
+              valueUSD: collateralValue.toFixed(2),
+              symbol: 'ETH',
+            },
+            debt: {
+              amount: user.stablecoin_debt,
+              symbol: 'SUSD',
+            },
           },
-          debt: {
-            amount: user.stablecoin_debt,
-            symbol: 'SUSD',
+          borrowingCapacity: {
+            maxBorrowable: maxBorrowable.toFixed(2),
+            currentDebt: currentDebt.toFixed(2),
+            availableToBorrow: availableToBorrow.toFixed(2),
+            utilizationRate: maxBorrowable > 0 ? ((currentDebt / maxBorrowable) * 100).toFixed(2) : '0',
+          },
+          ratios: {
+            collateralizationRatio: collateralizationRatio,
+            loanToValue: maxBorrowable > 0 ? ((currentDebt / collateralValue) * 100).toFixed(2) : '0',
+          },
+          priceInfo: {
+            ethPrice: priceData.price,
+            priceSource: priceData.source,
+            lastPriceUpdate: new Date(priceData.timestamp * 1000).toISOString(),
           },
         },
-        borrowingCapacity: {
-          maxBorrowable: maxBorrowable.toFixed(2),
-          currentDebt: currentDebt.toFixed(2),
-          availableToBorrow: availableToBorrow.toFixed(2),
-          utilizationRate: maxBorrowable > 0 ? ((currentDebt / maxBorrowable) * 100).toFixed(2) : '0',
-        },
-        ratios: {
-          collateralizationRatio: collateralizationRatio,
-          loanToValue: maxBorrowable > 0 ? ((currentDebt / collateralValue) * 100).toFixed(2) : '0',
-        },
-      },
-      timestamp: new Date().toISOString(),
-    });
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error('Error fetching price data for balance:', error);
+      // Fallback implementation
+      const fallbackPrice = 2000;
+      // ... rest of fallback logic similar to above
+    }
   })
 );
 

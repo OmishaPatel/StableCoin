@@ -2,6 +2,7 @@ import { ethers } from 'ethers';
 import { EventEmitter } from 'events';
 import { DatabaseService } from './DatabaseService';
 import { PoolClient } from 'pg';
+import { OracleService } from './OracleService';
 
 interface ContractEvent {
   contractAddress: string;
@@ -37,7 +38,8 @@ export class EventMonitorService extends EventEmitter {
   constructor(
     private config: MonitorConfig,
     private db: DatabaseService,
-    private logger: any
+    private logger: any,
+    private oracleService?: OracleService
   ) {
     super();
     this.provider = new ethers.JsonRpcProvider(config.rpcUrl);
@@ -553,6 +555,13 @@ export class EventMonitorService extends EventEmitter {
       throw error;
     }
   }
+  public getHealthStatus(): {
+  isRunning: boolean;
+} {
+  return {
+    isRunning: this.isRunning,
+  };
+}
 
 
 }
