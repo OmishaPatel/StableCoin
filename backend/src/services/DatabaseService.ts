@@ -137,6 +137,7 @@ export class DatabaseService {
     userAddress: string, 
     amount: string, 
     operation: 'deposit' | 'withdraw' | 'sync',
+    ethPrice?: number,
     client?: PoolClient
   ): Promise<void> {
     try {
@@ -172,12 +173,26 @@ export class DatabaseService {
         newAmountEth = (Number(newAmount) / 1e18).toString();
       }
       
+      // Calculate collateralization ratio using real ETH price
+      // Ratio = (collateral * ETH_price / debt) * 100
+      const debt = parseFloat(currentUser?.stablecoin_debt || '0');
+      let collateralizationRatio: number | null = null;
+      
+      if (debt > 0 && parseFloat(newAmountEth) > 0 && ethPrice) {
+        const collateralValue = parseFloat(newAmountEth) * ethPrice;
+        collateralizationRatio = (collateralValue / debt) * 100;
+        console.log(`Calculated collateralization ratio: ${collateralizationRatio}% (collateral: ${newAmountEth} ETH @ $${ethPrice}, debt: ${debt} SUSD)`);
+      } else {
+        console.log(`Cannot calculate ratio - debt: ${debt}, collateral: ${newAmountEth}, ethPrice: ${ethPrice}`);
+      }
+      
       // Update user with new collateral amount using the same transaction
       const upsertQuery = `
-        INSERT INTO users (address, collateral_amount, stablecoin_debt, is_active, last_update_timestamp)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO users (address, collateral_amount, stablecoin_debt, collateralization_ratio, is_active, last_update_timestamp)
+        VALUES ($1, $2, $3, $4, $5, $6)
         ON CONFLICT (address) DO UPDATE SET
           collateral_amount = EXCLUDED.collateral_amount,
+          collateralization_ratio = EXCLUDED.collateralization_ratio,
           last_update_timestamp = EXCLUDED.last_update_timestamp,
           is_active = EXCLUDED.is_active
       `;
@@ -186,6 +201,7 @@ export class DatabaseService {
         userAddress.toLowerCase(),
         newAmountEth,
         currentUser?.stablecoin_debt || '0',
+        collateralizationRatio,
         true,
         new Date()
       ]);
@@ -209,6 +225,7 @@ export class DatabaseService {
     userAddress: string,
     amount: string,
     operation: 'increase' | 'decrease',
+    ethPrice?: number,
     client?: PoolClient
   ): Promise<void> {
     try {
@@ -237,12 +254,25 @@ export class DatabaseService {
       // Convert back to token units for database storage
       const newAmountTokens = (Number(newAmountWei) / 1e18).toString();
       
+      // Calculate collateralization ratio using real ETH price
+      const collateral = parseFloat(currentUser?.collateral_amount || '0');
+      let collateralizationRatio: number | null = null;
+      
+      if (parseFloat(newAmountTokens) > 0 && collateral > 0 && ethPrice) {
+        const collateralValue = collateral * ethPrice;
+        collateralizationRatio = (collateralValue / parseFloat(newAmountTokens)) * 100;
+        console.log(`Calculated collateralization ratio: ${collateralizationRatio}% (collateral: ${collateral} ETH @ $${ethPrice}, debt: ${newAmountTokens} SUSD)`);
+      } else {
+        console.log(`Cannot calculate ratio - debt: ${newAmountTokens}, collateral: ${collateral}, ethPrice: ${ethPrice}`);
+      }
+      
       // Update user with new debt amount using the same transaction
       const upsertQuery = `
-        INSERT INTO users (address, collateral_amount, stablecoin_debt, is_active, last_update_timestamp)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO users (address, collateral_amount, stablecoin_debt, collateralization_ratio, is_active, last_update_timestamp)
+        VALUES ($1, $2, $3, $4, $5, $6)
         ON CONFLICT (address) DO UPDATE SET
           stablecoin_debt = EXCLUDED.stablecoin_debt,
+          collateralization_ratio = EXCLUDED.collateralization_ratio,
           last_update_timestamp = EXCLUDED.last_update_timestamp,
           is_active = EXCLUDED.is_active
       `;
@@ -251,6 +281,7 @@ export class DatabaseService {
         userAddress.toLowerCase(),
         currentUser?.collateral_amount || '0',
         newAmountTokens,
+        collateralizationRatio,
         true,
         new Date()
       ]);

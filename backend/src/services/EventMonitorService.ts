@@ -101,6 +101,7 @@ export class EventMonitorService extends EventEmitter {
       
       // Add blocks to queue for sequential processing
       for (let block = this.lastProcessedBlock + 1; block <= confirmedBlock; block++) {
+        // Only add if not already in queue
         if (!this.blockQueue.includes(block)) {
           this.blockQueue.push(block);
         }
@@ -280,7 +281,7 @@ export class EventMonitorService extends EventEmitter {
 
   private async processEvent(event: ContractEvent, trx?: PoolClient): Promise<void> {
     // Store raw event data with BigInt serialization
-    const serializedArgs = JSON.stringify(event.args, (key, value) =>
+    const serializedArgs = JSON.stringify(event.args, (_key, value) =>
       typeof value === 'bigint' ? value.toString() : value
     );
     
@@ -327,11 +328,22 @@ export class EventMonitorService extends EventEmitter {
     
     this.logger.info(`Processing CollateralDeposited: user=${user}, amount=${amount.toString()}`);
     
+    // Get current ETH price from oracle
+    let ethPrice = 2000; // Fallback price
+    if (this.oracleService) {
+      try {
+        const priceData = await this.oracleService.getCurrentPrice();
+        ethPrice = parseFloat(priceData.price);
+      } catch (error) {
+        this.logger.warn('Failed to fetch ETH price, using fallback', error);
+      }
+    }
+    
     // Convert BigInt to string for database storage
     const amountStr = amount.toString();
     
     // IMPORTANT: Update user collateral FIRST to ensure user exists in database
-    await this.db.updateUserCollateral(user, amountStr, 'deposit', trx);
+    await this.db.updateUserCollateral(user, amountStr, 'deposit', ethPrice, trx);
     
     // Convert wei to token units for database storage
     const amountTokens = (Number(amount) / 1e18).toString();
@@ -355,10 +367,21 @@ export class EventMonitorService extends EventEmitter {
     
     this.logger.info(`Processing StablecoinMinted: user=${user}, amount=${amount.toString()}`);
     
+    // Get current ETH price from oracle
+    let ethPrice = 2000; // Fallback price
+    if (this.oracleService) {
+      try {
+        const priceData = await this.oracleService.getCurrentPrice();
+        ethPrice = parseFloat(priceData.price);
+      } catch (error) {
+        this.logger.warn('Failed to fetch ETH price, using fallback', error);
+      }
+    }
+    
     // Convert BigInt to string for database storage
     const amountStr = amount.toString();
     
-    await this.db.updateUserDebt(user, amountStr, 'increase', trx);
+    await this.db.updateUserDebt(user, amountStr, 'increase', ethPrice, trx);
     // Convert wei to token units for database storage
     const amountTokens = (Number(amount) / 1e18).toString();
     
@@ -380,10 +403,21 @@ export class EventMonitorService extends EventEmitter {
     
     this.logger.info(`Processing StablecoinRedeemed: user=${user}, amount=${amount.toString()}`);
     
+    // Get current ETH price from oracle
+    let ethPrice = 2000;
+    if (this.oracleService) {
+      try {
+        const priceData = await this.oracleService.getCurrentPrice();
+        ethPrice = parseFloat(priceData.price);
+      } catch (error) {
+        this.logger.warn('Failed to fetch ETH price, using fallback', error);
+      }
+    }
+    
     // Convert BigInt to string for database storage
     const amountStr = amount.toString();
     
-    await this.db.updateUserDebt(user, amountStr, 'decrease', trx);
+    await this.db.updateUserDebt(user, amountStr, 'decrease', ethPrice, trx);
     
     // Convert wei to token units for database storage
     const amountTokens = (Number(amount) / 1e18).toString();
@@ -404,9 +438,20 @@ export class EventMonitorService extends EventEmitter {
   private async handlePositionLiquidated(event: ContractEvent, trx?: PoolClient): Promise<void> {
     const [user, liquidator, collateralAmount, debtAmount, penalty] = event.args;
     
+    // Get current ETH price from oracle
+    let ethPrice = 2000;
+    if (this.oracleService) {
+      try {
+        const priceData = await this.oracleService.getCurrentPrice();
+        ethPrice = parseFloat(priceData.price);
+      } catch (error) {
+        this.logger.warn('Failed to fetch ETH price, using fallback', error);
+      }
+    }
+    
     // Update user's collateral and debt
-    await this.db.updateUserCollateral(user, collateralAmount, 'withdraw', trx);
-    await this.db.updateUserDebt(user, debtAmount, 'decrease', trx);
+    await this.db.updateUserCollateral(user, collateralAmount, 'withdraw', ethPrice, trx);
+    await this.db.updateUserDebt(user, debtAmount, 'decrease', ethPrice, trx);
     
     // Record liquidation transaction
     await this.db.insertTransaction({
@@ -449,34 +494,51 @@ export class EventMonitorService extends EventEmitter {
   }
 
   async processMissedEvents(): Promise<void> {
-    const currentBlock = await this.provider.getBlockNumber();
-    const confirmedBlock = currentBlock - this.config.confirmationBlocks;
-    
-    this.logger.info(`Current block: ${currentBlock}, Confirmed block: ${confirmedBlock}, Last processed: ${this.lastProcessedBlock}`);
-    
-    // If starting from block 0 (fresh database), sync existing blockchain state first
-    if (this.lastProcessedBlock === 0) {
-      await this.syncExistingPositions();
-    }
-    
-    if (confirmedBlock <= this.lastProcessedBlock) {
-      this.logger.info('No missed events to process');
-      return;
-    }
-    
-    this.logger.info(`Processing missed events from block ${this.lastProcessedBlock + 1} to ${confirmedBlock}`);
-    
-    // Add missed blocks to queue for sequential processing
-    for (let block = this.lastProcessedBlock + 1; block <= confirmedBlock; block++) {
-      if (!this.blockQueue.includes(block)) {
-        this.blockQueue.push(block);
+    try {
+      const currentBlock = await this.provider.getBlockNumber();
+      const confirmedBlock = currentBlock - this.config.confirmationBlocks;
+      
+      this.logger.info(`Current block: ${currentBlock}, Confirmed block: ${confirmedBlock}, Last processed: ${this.lastProcessedBlock}`);
+      
+      // If starting from block 0 (fresh database), sync existing blockchain state first
+      if (this.lastProcessedBlock === 0) {
+        await this.syncExistingPositions();
       }
+      
+      if (confirmedBlock <= this.lastProcessedBlock) {
+        this.logger.info('No missed events to process');
+        return;
+      }
+      
+      this.logger.info(`Processing missed events from block ${this.lastProcessedBlock + 1} to ${confirmedBlock}`);
+      
+      // Add missed blocks to queue for sequential processing
+      const blocksToAdd = confirmedBlock - this.lastProcessedBlock;
+      this.logger.info(`Adding ${blocksToAdd} blocks to processing queue`);
+      this.logger.info(`Range: ${this.lastProcessedBlock + 1} to ${confirmedBlock}`);
+      
+      // Clear queue first to avoid duplicates
+      this.blockQueue = [];
+      
+      let addedCount = 0;
+      for (let block = this.lastProcessedBlock + 1; block <= confirmedBlock; block++) {
+        this.blockQueue.push(block);
+        addedCount++;
+        if (addedCount <= 3) {
+          this.logger.info(`Added block ${block} to queue`);
+        }
+      }
+      
+      this.logger.info(`Queue size after loop: ${this.blockQueue.length} blocks (added ${addedCount})`);
+      
+      // Process all queued blocks sequentially
+      await this.processBlockQueue();
+      
+      this.logger.info(`Completed processing missed events up to block ${this.lastProcessedBlock}`);
+    } catch (error) {
+      this.logger.error('Error in processMissedEvents:', error);
+      throw error;
     }
-    
-    // Process all queued blocks sequentially
-    await this.processBlockQueue();
-    
-    this.logger.info(`Completed processing missed events up to block ${this.lastProcessedBlock}`);
   }
 
   /**
