@@ -18,7 +18,7 @@
     "typeRoots": [
       "./node_modules/@types",
       "./typechain-types",
-      "./test/e2e"
+      "test/e2e-local-hardhat-network"
     ]
   },
   "include": [
