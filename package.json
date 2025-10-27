@@ -14,6 +14,7 @@
     "deploy:local": "hardhat run scripts/deploy-local-system.ts --network hardhat",
     "deploy:localhost": "hardhat run scripts/deploy-local-system.ts --network localhost", 
     "deploy:testnet": "hardhat run scripts/deploy-stablecoin.ts --network sepolia",
+    "test:deployed": "hardhat run scripts/test-deployed-system.ts --network sepolia",
     "dev:setup": "hardhat run scripts/dev-setup.ts --network localhost",
     "node": "hardhat node",
     "node:fork": "hardhat node --fork https://mainnet.infura.io/v3/YOUR_INFURA_KEY",
