@@ -25,7 +25,9 @@ export class SystemStateModel {
   async getLastProcessedBlock(): Promise<number> {
     const query = 'SELECT last_processed_block FROM system_state WHERE id = 1';
     const result = await this.db.query(query);
-    return result.rows[0]?.last_processed_block || 0;
+    const value = result.rows[0]?.last_processed_block || 0;
+    // Ensure we return a number, not a string
+    return typeof value === 'string' ? parseInt(value, 10) : value;
   }
 
   /**
