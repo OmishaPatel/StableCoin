@@ -71,8 +71,10 @@ export class EventMonitorService extends EventEmitter {
     this.provider.on('block', this.handleNewBlock.bind(this));
     this.logger.info('Block listener attached');
     
-    // Process any missed events immediately
-    await this.processMissedEvents();
+    // Process any missed events in the background (non-blocking)
+    this.processMissedEvents().catch(error => {
+      this.logger.error('Error processing missed events:', error);
+    });
     
     this.emit('started');
   }
@@ -500,13 +502,32 @@ export class EventMonitorService extends EventEmitter {
       
       this.logger.info(`Current block: ${currentBlock}, Confirmed block: ${confirmedBlock}, Last processed: ${this.lastProcessedBlock}`);
       
+      // Check if we should skip historical events (useful for demos/fresh starts)
+      const skipHistorical = process.env.SKIP_HISTORICAL_EVENTS === 'true';
+      
       // If starting from block 0 (fresh database), sync existing blockchain state first
       if (this.lastProcessedBlock === 0) {
+        if (skipHistorical) {
+          this.logger.info('Skipping historical events - starting from current block');
+          this.lastProcessedBlock = confirmedBlock;
+          await this.db.updateLastProcessedBlock(confirmedBlock);
+          return;
+        }
         await this.syncExistingPositions();
       }
       
       if (confirmedBlock <= this.lastProcessedBlock) {
         this.logger.info('No missed events to process');
+        return;
+      }
+      
+      const blocksToProcess = confirmedBlock - this.lastProcessedBlock;
+      
+      // If too many blocks behind, warn and optionally skip
+      if (blocksToProcess > 1000 && skipHistorical) {
+        this.logger.warn(`${blocksToProcess} blocks behind - skipping to current block due to SKIP_HISTORICAL_EVENTS=true`);
+        this.lastProcessedBlock = confirmedBlock;
+        await this.db.updateLastProcessedBlock(confirmedBlock);
         return;
       }
       

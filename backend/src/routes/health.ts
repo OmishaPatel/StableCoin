@@ -27,6 +27,7 @@ router.get('/detailed', async (req: Request, res: Response) => {
   const checks = {
     database: false,
     blockchain: false,
+    redis: false,
     timestamp: new Date().toISOString(),
   };
 
@@ -45,6 +46,15 @@ router.get('/detailed', async (req: Request, res: Response) => {
     checks.blockchain = true;
   } catch (error) {
     console.error('Blockchain health check failed:', error);
+  }
+
+  try {
+    // Test Redis connection
+    const redis = BlockchainConfig.getRedisInstance();
+    await redis.ping();
+    checks.redis = true;
+  } catch (error) {
+    console.error('Redis health check failed:', error);
   }
 
   const allHealthy = Object.values(checks).every(check => 

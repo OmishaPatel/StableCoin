@@ -40,14 +40,28 @@ export class BlockchainConfig {
   }
     public static getRedisInstance(): Redis {
     if (!BlockchainConfig.redisInstance) {
+      const redisHost = process.env.REDIS_HOST || 'localhost';
+      const redisPort = parseInt(process.env.REDIS_PORT || '6379');
+      
+      console.log(`Connecting to Redis at ${redisHost}:${redisPort}`);
+      
       BlockchainConfig.redisInstance = new Redis({
-        host: process.env.REDIS_HOST || 'localhost',
-        port: parseInt(process.env.REDIS_PORT || '6379'),
+        host: redisHost,
+        port: redisPort,
         retryStrategy: (times) => {
-        const delay = Math.min(times * 50, 2000);
-        return delay;
-      },
+          const delay = Math.min(times * 50, 2000);
+          return delay;
+        },
         maxRetriesPerRequest: 3,
+        lazyConnect: false,
+      });
+
+      BlockchainConfig.redisInstance.on('connect', () => {
+        console.log('✅ Redis connected successfully');
+      });
+
+      BlockchainConfig.redisInstance.on('error', (err) => {
+        console.error('❌ Redis connection error:', err.message);
       });
     }
     return BlockchainConfig.redisInstance;
